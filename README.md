@@ -29,8 +29,9 @@ Projeyi bilgisayarınızda çalıştırmak için **Docker Desktop** uygulamasın
 ### 1. Depoyu İndirin
 Projeyi bilgisayarınıza klonlayın veya indirin:
 ```bash
-git clone [https://github.com/KULLANICI_ADINIZ/REPO_ADINIZ.git](https://github.com/KULLANICI_ADINIZ/REPO_ADINIZ.git)
+git clone https://github.com/recepsevinctekin/DijitalDonusumProje.git
 cd DijitalDonusumProje
+
 
 2. Sistemi Başlatın
 Docker Compose kullanarak Ganache (Blockchain), Hardhat ve Web Sunucusunu başlatın:
