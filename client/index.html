@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>KTÜN Blockchain Sertifika Sistemi</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f4f6f9; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .card { border: none; border-radius: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .header-bg { background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%); color: white; padding: 2rem 0; margin-bottom: 2rem; }
+        .status-box { background: #fff; padding: 15px; border-radius: 10px; margin-bottom: 20px; border-left: 5px solid #2a5298; }
+    </style>
+</head>
+<body>
+
+<div class="header-bg text-center">
+    <h1>🎓 Sertifika Doğrulama Sistemi</h1>
+    <p>Blockchain Tabanlı Güvenli Kayıt</p>
+</div>
+
+<div class="container">
+    <div class="status-box">
+        <label><strong>Kontrat Adresi:</strong></label>
+        <input type="text" id="contractAddress" class="form-control" placeholder="0x..." value="">
+        <small class="text-muted">Terminaldeki deploy çıktısından aldığınız adresi buraya yapıştırın.</small>
+    </div>
+
+    <div class="row">
+        <div class="col-md-6 mb-4">
+            <div class="card p-4">
+                <h3 class="text-primary">➕ Yeni Sertifika Ekle</h3>
+                <hr>
+                <div class="mb-3">
+                    <label>Öğrenci No</label>
+                    <input type="text" id="issueNo" class="form-control" placeholder="2023..." value="2023123456">
+                </div>
+                <div class="mb-3">
+                    <label>Ad Soyad</label>
+                    <input type="text" id="issueName" class="form-control" placeholder="Ad Soyad" value="Mehmet Demir">
+                </div>
+                <div class="mb-3">
+                    <label>Sertifika Başlığı</label>
+                    <input type="text" id="issueTitle" class="form-control" value="Yazılım Müh. Başarı Belgesi">
+                </div>
+                <button onclick="issueCertificate()" class="btn btn-primary w-100">Blokzincire Kaydet</button>
+                
+                <div id="issueResult" class="mt-3 alert alert-success d-none"></div>
+            </div>
+        </div>
+
+        <div class="col-md-6">
+            <div class="card p-4">
+                <h3 class="text-success">🔍 Sertifika Sorgula</h3>
+                <hr>
+                <div class="mb-3">
+                    <label>Sertifika ID (UUID)</label>
+                    <input type="text" id="verifyId" class="form-control" placeholder="0x...">
+                </div>
+                <div class="mb-3">
+                    <label>Öğrenci No</label>
+                    <input type="text" id="verifyNo" class="form-control">
+                </div>
+                <div class="mb-3">
+                    <label>Ad Soyad</label>
+                    <input type="text" id="verifyName" class="form-control">
+                </div>
+                <div class="mb-3">
+                    <label>Gizli Salt</label>
+                    <input type="text" id="verifySalt" class="form-control" placeholder="0x...">
+                </div>
+                <button onclick="verifyCertificate()" class="btn btn-success w-100">Doğrula</button>
+                <div id="verifyResult" class="mt-3"></div>
+            </div>
+            
+             <div class="card p-4 mt-4 border-danger">
+                <h5 class="text-danger">🚫 Sertifika İptal Et</h5>
+                <div class="input-group">
+                    <input type="text" id="revokeId" class="form-control" placeholder="İptal edilecek ID">
+                    <button onclick="revokeCertificate()" class="btn btn-outline-danger">İptal Et</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.0/ethers.umd.min.js"></script>
+
+<script>
+    // --- APP MANTIĞI ---
+    // Ganache'a tarayıcıdan bağlan (Localhost)
+    const provider = new ethers.JsonRpcProvider("http://localhost:8545");
+    let signer;
+
+    // Başlangıçta Signer'ı al
+    async function init() {
+        try {
+            signer = await provider.getSigner(0);
+            console.log("Cüzdan bağlandı:", signer.address);
+        } catch (e) {
+            alert("Ganache bağlantı hatası! Docker çalışıyor mu?");
+        }
+    }
+    init();
+
+    // ABI Tanımı (Fonksiyonların imzası)
+    const abi = [
+        "function issue(bytes32 id, bytes32 holderHash, string title, string issuer, uint64 expiresAt) external",
+        "function verify(bytes32 id, bytes32 holderHash) external view returns (bool valid, bool isRevoked, uint64 issuedAt, uint64 expiresAt, string title, string issuer)",
+        "function revoke(bytes32 id) external"
+    ];
+
+    function getContract() {
+        const addr = document.getElementById("contractAddress").value;
+        if (!addr) { alert("Lütfen Kontrat Adresini girin!"); return null; }
+        return new ethers.Contract(addr, abi, signer);
+    }
+
+    function createHash(no, name, salt) {
+        const payload = `${no}|${name.toUpperCase().trim()}|${salt}`;
+        return ethers.keccak256(ethers.toUtf8Bytes(payload));
+    }
+
+    // 1. KAYIT FONKSİYONU
+    async function issueCertificate() {
+        const contract = getContract();
+        if (!contract) return;
+
+        const no = document.getElementById("issueNo").value;
+        const name = document.getElementById("issueName").value;
+        const title = document.getElementById("issueTitle").value;
+
+        // Otomatik ID ve Salt üret
+        const id = ethers.hexlify(ethers.randomBytes(32));
+        const salt = ethers.hexlify(ethers.randomBytes(16));
+        const hash = createHash(no, name, salt);
+
+        try {
+            const tx = await contract.issue(id, hash, title, "KTÜN Müh. Fak.", 0);
+            await tx.wait();
+
+            const resDiv = document.getElementById("issueResult");
+            resDiv.classList.remove("d-none");
+            resDiv.innerHTML = `
+                <strong>✅ Sertifika Üretildi!</strong><br>
+                <small>Aşağıdaki bilgileri kopyalayın:</small><br>
+                <b>ID:</b> ${id}<br>
+                <b>Salt:</b> ${salt}
+            `;
+            
+            // Kolaylık olsun diye sorgu alanına otomatik doldur
+            document.getElementById("verifyId").value = id;
+            document.getElementById("verifySalt").value = salt;
+            document.getElementById("verifyNo").value = no;
+            document.getElementById("verifyName").value = name;
+            
+        } catch (error) {
+            alert("Hata: " + error.message);
+        }
+    }
+
+    // 2. DOĞRULAMA FONKSİYONU
+    async function verifyCertificate() {
+        const contract = getContract();
+        if (!contract) return;
+
+        const id = document.getElementById("verifyId").value;
+        const no = document.getElementById("verifyNo").value;
+        const name = document.getElementById("verifyName").value;
+        const salt = document.getElementById("verifySalt").value;
+        
+        const hash = createHash(no, name, salt);
+        const resDiv = document.getElementById("verifyResult");
+
+        try {
+            const result = await contract.verify(id, hash);
+            // result: [isValid, isRevoked, issuedAt, expiresAt, title, issuer]
+            
+            if (result[0] === true) {
+                resDiv.innerHTML = `
+                    <div class="alert alert-success">
+                        <h4>✅ GEÇERLİ BELGE</h4>
+                        <p><strong>${result[4]}</strong></p>
+                        <p>Kurum: ${result[5]}</p>
+                    </div>`;
+            } else {
+                let msg = "Bilgiler eşleşmiyor veya kayıt yok.";
+                if (result[1]) msg = "BU SERTİFİKA İPTAL EDİLMİŞ! (Revoked)";
+                
+                resDiv.innerHTML = `<div class="alert alert-danger">❌ GEÇERSİZ: ${msg}</div>`;
+            }
+        } catch (error) {
+            resDiv.innerHTML = `<div class="alert alert-warning">Hata: ${error.message}</div>`;
+        }
+    }
+
+    // 3. İPTAL FONKSİYONU
+    async function revokeCertificate() {
+        const contract = getContract();
+        if (!contract) return;
+        const id = document.getElementById("revokeId").value;
+        if(!confirm("Bu sertifikayı iptal etmek istediğinize emin misiniz?")) return;
+
+        try {
+            const tx = await contract.revoke(id);
+            await tx.wait();
+            alert("Sertifika başarıyla iptal edildi.");
+        } catch (error) {
+            alert("Hata: " + error.message);
+        }
+    }
+</script>
+
+</body>
+</html>
